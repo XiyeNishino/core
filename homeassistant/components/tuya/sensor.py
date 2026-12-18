@@ -6,7 +6,7 @@
 # pylint: disable=home-assistant-redundant-translation-key
 
 from dataclasses import dataclass
-from typing import override
+from typing import Literal, override
 
 from tuya_device_handlers.definition.sensor import (
     SensorDefinition,
@@ -89,7 +89,17 @@ class TuyaSensorEntityDescription(TuyaEntityDescription, SensorEntityDescription
     wrapper_class: tuple[type[DPCodeTypeInformationWrapper], ...] | None = None
 
 
-def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]:
+def _has_multiple_phases(device: TuyaDevice) -> bool:
+    """Keep single-phase devices that only expose phase A on the parent."""
+    return any(
+        code in device.status_range or code in device.function
+        for code in (DPCode.PHASE_B, DPCode.PHASE_C)
+    )
+
+
+def _electricity_data(
+    dpcode: DPCode, phase: Literal["a", "b", "c"]
+) -> tuple[TuyaSensorEntityDescription, ...]:
     """Build the sensors extracted from a DPCode holding electricity data.
 
     The DPCode value doubles as the translation key prefix (e.g. `phase_a`).
@@ -98,6 +108,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}electriccurrent",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_current",
             device_class=SensorDeviceClass.CURRENT,
             state_class=SensorStateClass.MEASUREMENT,
@@ -107,6 +119,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}power",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_power",
             device_class=SensorDeviceClass.POWER,
             state_class=SensorStateClass.MEASUREMENT,
@@ -116,6 +130,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}voltage",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_voltage",
             device_class=SensorDeviceClass.VOLTAGE,
             state_class=SensorStateClass.MEASUREMENT,
@@ -124,6 +140,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}reactivepower",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_reactive_power",
             device_class=SensorDeviceClass.REACTIVE_POWER,
             state_class=SensorStateClass.MEASUREMENT,
@@ -136,6 +154,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}apparentpower",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_apparent_power",
             device_class=SensorDeviceClass.APPARENT_POWER,
             state_class=SensorStateClass.MEASUREMENT,
@@ -148,6 +168,8 @@ def _electricity_data(dpcode: DPCode) -> tuple[TuyaSensorEntityDescription, ...]
         TuyaSensorEntityDescription(
             key=f"{dpcode}powerfactor",
             dpcode=dpcode,
+            channel_index=phase,
+            channel_condition=_has_multiple_phases,
             translation_key=f"{dpcode}_power_factor",
             device_class=SensorDeviceClass.POWER_FACTOR,
             state_class=SensorStateClass.MEASUREMENT,
@@ -762,9 +784,9 @@ SENSORS: dict[str, tuple[TuyaSensorEntityDescription, ...]] = {
             state_class=SensorStateClass.MEASUREMENT,
             entity_category=EntityCategory.DIAGNOSTIC,
         ),
-        *_electricity_data(DPCode.PHASE_A),
-        *_electricity_data(DPCode.PHASE_B),
-        *_electricity_data(DPCode.PHASE_C),
+        *_electricity_data(DPCode.PHASE_A, "a"),
+        *_electricity_data(DPCode.PHASE_B, "b"),
+        *_electricity_data(DPCode.PHASE_C, "c"),
         TuyaSensorEntityDescription(
             key=DPCode.CUR_CURRENT,
             translation_key="current",
@@ -2001,9 +2023,9 @@ SENSORS: dict[str, tuple[TuyaSensorEntityDescription, ...]] = {
         ),
         *_meter_channel_sensors(1),
         *_meter_channel_sensors(2),
-        *_electricity_data(DPCode.PHASE_A),
-        *_electricity_data(DPCode.PHASE_B),
-        *_electricity_data(DPCode.PHASE_C),
+        *_electricity_data(DPCode.PHASE_A, "a"),
+        *_electricity_data(DPCode.PHASE_B, "b"),
+        *_electricity_data(DPCode.PHASE_C, "c"),
         *(
             description
             for index in range(1, 21)

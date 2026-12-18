@@ -22,7 +22,12 @@ from homeassistant.components.tuya.diagnostics import _REDACTED_DPCODES
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
+from homeassistant.setup import async_setup_component
 
 from . import (
     DEVICE_MOCKS,
@@ -31,6 +36,98 @@ from . import (
     create_manager,
     initialize_entry,
 )
+
+
+@pytest.mark.parametrize("mock_device_code", ["zndb_4z5h9tewp1vdhyff"])
+async def test_phase_sensor_migration(
+    hass: HomeAssistant,
+    mock_manager: Manager,
+    mock_config_entry: MockConfigEntry,
+    mock_device: CustomerDevice,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    notification_helper: TuyaNotificationHelper,
+) -> None:
+    """An automation using the old phase current ID still controls the parent switch."""
+    mock_config_entry.add_to_hass(hass)
+    entry_id = mock_config_entry.entry_id
+    parent = device_registry.async_get_or_create(
+        config_entry_id=entry_id, identifiers={(DOMAIN, mock_device.id)}
+    )
+    current = entity_registry.async_get_or_create(
+        Platform.SENSOR,
+        DOMAIN,
+        f"tuya.{mock_device.id}phase_aelectriccurrent",
+        config_entry=mock_config_entry,
+        device_id=parent.id,
+        suggested_object_id="legacy_phase_a_current",
+    )
+    area = area_registry.async_create("Garage")
+    entity_registry.async_update_entity(
+        current.entity_id, name="Incoming current", area_id=area.id
+    )
+    switch = entity_registry.async_get_or_create(
+        Platform.SWITCH,
+        DOMAIN,
+        f"tuya.{mock_device.id}switch",
+        config_entry=mock_config_entry,
+        device_id=parent.id,
+        suggested_object_id="legacy_meter",
+    )
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": [
+                    {
+                        "trigger": "numeric_state",
+                        "entity_id": current.entity_id,
+                        "above": 10,
+                    }
+                ],
+                "actions": [
+                    {
+                        "action": "switch.turn_off",
+                        "target": {"entity_id": switch.entity_id},
+                    }
+                ],
+            }
+        },
+    )
+    mock_manager.device_map = {mock_device.id: mock_device}
+    with patch(
+        "homeassistant.components.tuya.coordinator.Manager", return_value=mock_manager
+    ):
+        assert await hass.config_entries.async_setup(entry_id)
+        await hass.async_block_till_done()
+        phase = device_registry.async_get_child_device_by_identifier(
+            (DOMAIN, f"{mock_device.id}_channel_a"), entry_id
+        )
+        assert phase is not None
+        assert phase.parent_device_id == parent.id
+        assert await hass.config_entries.async_reload(entry_id)
+        await hass.async_block_till_done()
+
+    migrated = entity_registry.async_get(current.entity_id)
+    assert migrated is not None
+    assert migrated.id == current.id
+    assert migrated.device_id == phase.id
+    assert migrated.name == "Incoming current"
+    assert migrated.area_id == area.id
+    assert migrated.unique_id == current.unique_id
+    existing_switch = entity_registry.async_get(switch.entity_id)
+    assert existing_switch is not None
+    assert existing_switch.device_id == parent.id
+    mock_manager.send_commands.assert_not_called()
+    await notification_helper.async_send_device_update(
+        mock_device,
+        {"phase_a": '{"electricCurrent":11,"power":2.121,"voltage":230.2}'},
+    )
+    mock_manager.send_commands.assert_called_once_with(
+        mock_device.id, [{"code": "switch", "value": False}]
+    )
 
 
 async def test_registry_cleanup(

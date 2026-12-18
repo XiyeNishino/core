@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, override
+from typing import Any, Literal, override
 
 import requests
 from tuya_device_handlers.device import TuyaDevice
@@ -33,7 +33,7 @@ _API_ERROR_TRANSLATION_KEYS: dict[tuple[str, str | None], str] = {
 class TuyaEntityDescription(EntityDescription):
     """Describes a Tuya entity."""
 
-    channel_index: int | None = None
+    channel_index: int | Literal["a", "b", "c", "n"] | None = None
     channel_condition: Callable[[TuyaDevice], bool] | None = None
 
 
@@ -55,7 +55,7 @@ def get_child_device_info(
         identifiers={(DOMAIN, f"{device.id}_channel_{channel_index}")},
         parent_device_id=parent_device_id,
         translation_key="channel",
-        translation_placeholders={"index": str(channel_index)},
+        translation_placeholders={"index": str(channel_index).upper()},
     )
 
 
